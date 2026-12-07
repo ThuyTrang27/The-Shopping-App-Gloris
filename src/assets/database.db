@@ -1,0 +1,314 @@
+import * as SQLite from 'expo-sqlite';
+
+let db: SQLite.SQLiteDatabase | null = null;
+
+export const setDatabase = (database: SQLite.SQLiteDatabase) => {
+  db = database;
+};
+
+const getDb = (): SQLite.SQLiteDatabase => {
+  if (!db) {
+    throw new Error(
+      'Database chưa được khởi tạo. Hãy kiểm tra SQLiteProvider trong app/_layout.tsx.'
+    );
+  }
+
+  return db;
+};
+
+export type Category = {
+  id: number;
+  name: string;
+};
+
+export type Product = {
+  id: number;
+  name: string;
+  price: number;
+  img: string;
+  categoryId: number;
+};
+
+export type User = {
+  id: number;
+  username: string;
+  password: string;
+  role: string;
+};
+
+const initialCategories: Category[] = [
+  { id: 1, name: 'Áo' },
+  { id: 2, name: 'Giày' },
+  { id: 3, name: 'Balo' },
+  { id: 4, name: 'Mũ' },
+  { id: 5, name: 'Túi' },
+];
+
+const initialProducts: Product[] = [
+  { id: 1, name: 'Áo sơ mi', price: 250000, img: 'hinh1.jpg', categoryId: 1 },
+  { id: 2, name: 'Giày sneaker', price: 1100000, img: 'hinh1.jpg', categoryId: 2 },
+  { id: 3, name: 'Balo thời trang', price: 490000, img: 'hinh1.jpg', categoryId: 3 },
+  { id: 4, name: 'Mũ lưỡi trai', price: 120000, img: 'hinh1.jpg', categoryId: 4 },
+  { id: 5, name: 'Túi xách nữ', price: 980000, img: 'hinh1.jpg', categoryId: 5 },
+];
+
+// Khởi tạo các bảng còn thiếu và bổ sung dữ liệu mẫu nếu chưa có.
+export const initDatabase = async (
+  onSuccess?: () => void
+): Promise<void> => {
+  try {
+    const database = getDb();
+
+    await database.execAsync('PRAGMA foreign_keys = ON;');
+
+    await database.execAsync(`
+      CREATE TABLE IF NOT EXISTS categories (
+        id INTEGER PRIMARY KEY,
+        name TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS products (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT,
+        price REAL,
+        img TEXT,
+        categoryId INTEGER,
+        FOREIGN KEY (categoryId) REFERENCES categories(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE,
+        password TEXT,
+        role TEXT
+      );
+    `);
+
+    for (const category of initialCategories) {
+      await database.runAsync(
+        'INSERT OR IGNORE INTO categories (id, name) VALUES (?, ?);',
+        [category.id, category.name]
+      );
+    }
+
+    for (const product of initialProducts) {
+      await database.runAsync(
+        `INSERT OR IGNORE INTO products
+         (id, name, price, img, categoryId)
+         VALUES (?, ?, ?, ?, ?);`,
+        [
+          product.id,
+          product.name,
+          product.price,
+          product.img,
+          product.categoryId,
+        ]
+      );
+    }
+
+    await database.runAsync(`
+      INSERT INTO users (username, password, role)
+      SELECT 'admin', '123456', 'admin'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM users WHERE username = 'admin'
+      );
+    `);
+
+    console.log('Database initialized successfully');
+    onSuccess?.();
+  } catch (error) {
+    console.error('initDatabase error:', error);
+    throw error;
+  }
+};
+
+// ==================== CATEGORIES ====================
+
+export const fetchCategories = async (): Promise<Category[]> => {
+  try {
+    return await getDb().getAllAsync<Category>(
+      'SELECT * FROM categories;'
+    );
+  } catch (error) {
+    console.error('Error fetching categories:', error);
+    return [];
+  }
+};
+
+// ==================== PRODUCTS ====================
+
+export const fetchProducts = async (): Promise<Product[]> => {
+  try {
+    return await getDb().getAllAsync<Product>(
+      'SELECT * FROM products;'
+    );
+  } catch (error) {
+    console.error('Error fetching products:', error);
+    return [];
+  }
+};
+
+export const addProduct = async (
+  product: Omit<Product, 'id'>
+): Promise<void> => {
+  try {
+    await getDb().runAsync(
+      `INSERT INTO products (name, price, img, categoryId)
+       VALUES (?, ?, ?, ?);`,
+      [product.name, product.price, product.img, product.categoryId]
+    );
+  } catch (error) {
+    console.error('Error adding product:', error);
+    throw error;
+  }
+};
+
+export const updateProduct = async (
+  product: Product
+): Promise<void> => {
+  try {
+    await getDb().runAsync(
+      `UPDATE products
+       SET name = ?, price = ?, categoryId = ?, img = ?
+       WHERE id = ?;`,
+      [
+        product.name,
+        product.price,
+        product.categoryId,
+        product.img,
+        product.id,
+      ]
+    );
+  } catch (error) {
+    console.error('Error updating product:', error);
+    throw error;
+  }
+};
+
+export const deleteProduct = async (id: number): Promise<void> => {
+  try {
+    await getDb().runAsync(
+      'DELETE FROM products WHERE id = ?;',
+      [id]
+    );
+  } catch (error) {
+    console.error('Error deleting product:', error);
+    throw error;
+  }
+};
+
+export const fetchProductsByCategory = async (
+  categoryId: number
+): Promise<Product[]> => {
+  try {
+    return await getDb().getAllAsync<Product>(
+      'SELECT * FROM products WHERE categoryId = ?;',
+      [categoryId]
+    );
+  } catch (error) {
+    console.error('Error fetching products by category:', error);
+    return [];
+  }
+};
+
+export const searchProductsByNameOrCategory = async (
+  keyword: string
+): Promise<Product[]> => {
+  try {
+    return await getDb().getAllAsync<Product>(
+      `SELECT products.*
+       FROM products
+       JOIN categories ON products.categoryId = categories.id
+       WHERE products.name LIKE ? OR categories.name LIKE ?;`,
+      [`%${keyword}%`, `%${keyword}%`]
+    );
+  } catch (error) {
+    console.error('Error searching products:', error);
+    return [];
+  }
+};
+
+// ==================== USERS ====================
+
+export const addUser = async (
+  username: string,
+  password: string,
+  role: string
+): Promise<boolean> => {
+  try {
+    await getDb().runAsync(
+      'INSERT INTO users (username, password, role) VALUES (?, ?, ?);',
+      [username, password, role]
+    );
+    return true;
+  } catch (error) {
+    console.error('Error adding user:', error);
+    return false;
+  }
+};
+
+export const updateUser = async (user: User): Promise<void> => {
+  try {
+    await getDb().runAsync(
+      `UPDATE users
+       SET username = ?, password = ?, role = ?
+       WHERE id = ?;`,
+      [user.username, user.password, user.role, user.id]
+    );
+  } catch (error) {
+    console.error('Error updating user:', error);
+    throw error;
+  }
+};
+
+export const deleteUser = async (id: number): Promise<void> => {
+  try {
+    await getDb().runAsync(
+      'DELETE FROM users WHERE id = ?;',
+      [id]
+    );
+  } catch (error) {
+    console.error('Error deleting user:', error);
+    throw error;
+  }
+};
+
+export const fetchUsers = async (): Promise<User[]> => {
+  try {
+    return await getDb().getAllAsync<User>(
+      'SELECT * FROM users;'
+    );
+  } catch (error) {
+    console.error('Error fetching users:', error);
+    return [];
+  }
+};
+
+export const getUserByCredentials = async (
+  username: string,
+  password: string
+): Promise<User | null> => {
+  try {
+    return await getDb().getFirstAsync<User>(
+      'SELECT * FROM users WHERE username = ? AND password = ?;',
+      [username, password]
+    );
+  } catch (error) {
+    console.error('Error getting user by credentials:', error);
+    return null;
+  }
+};
+
+export const getUserById = async (
+  id: number
+): Promise<User | null> => {
+  try {
+    return await getDb().getFirstAsync<User>(
+      'SELECT * FROM users WHERE id = ?;',
+      [id]
+    );
+  } catch (error) {
+    console.error('Error getting user by id:', error);
+    return null;
+  }
+};
